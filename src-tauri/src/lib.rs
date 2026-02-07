@@ -67,7 +67,7 @@ async fn run_async() {
         .expect("error while building tauri application");
 
     let db_url = resolve_database_path(&app.handle());
-    println!("Using database URL: {}", db_url);
+    log::info!("Using database URL: {}", db_url);
 
     let db_pool = database::init_db(&db_url)
         .await

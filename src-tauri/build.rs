@@ -1,7 +1,7 @@
-use std::process::Command;
 use std::env;
-use std::path::PathBuf;
 use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
 
 fn main() {
     // Tell Cargo that if the given file changes, to rerun this build script.
@@ -23,7 +23,10 @@ fn main() {
 
     let db_path = data_dir.join("db.sqlite");
 
-    let db_url = format!("sqlite:{}", db_path.to_str().expect("Failed to convert path to string"));
+    let db_url = format!(
+        "sqlite:{}",
+        db_path.to_str().expect("Failed to convert path to string")
+    );
 
     // Set DATABASE_URL environment variable for sqlx-cli
     env::set_var("DATABASE_URL", &db_url);

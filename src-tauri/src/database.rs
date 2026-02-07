@@ -27,19 +27,19 @@ pub struct Message {
 }
 
 pub async fn init_db(db_url: &str) -> Result<DbPool> {
-    println!("Attempting to initialize database at: {}", db_url);
+    log::info!("Attempting to initialize database at: {}", db_url);
     if !Sqlite::database_exists(db_url).await.unwrap_or(false) {
-        println!("Database does not exist, creating it...");
+        log::info!("Database does not exist, creating it...");
         Sqlite::create_database(db_url).await?;
-        println!("Database created successfully.");
+        log::info!("Database created successfully.");
     } else {
-        println!("Database already exists.");
+        log::info!("Database already exists.");
     }
 
     let pool = SqlitePool::connect(db_url).await?;
-    println!("Running migrations...");
+    log::info!("Running migrations...");
     sqlx::migrate!("./migrations").run(&pool).await?;
-    println!("Migrations completed.");
+    log::info!("Migrations completed.");
 
     Ok(pool)
 }
