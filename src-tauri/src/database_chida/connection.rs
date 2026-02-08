@@ -1,6 +1,7 @@
 use anyhow::Result;
 use sqlx::{Sqlite, SqlitePool, migrate::MigrateDatabase, Executor};
-use sqlx::sqlite::SqliteRow;
+use sqlx::query::Query;
+use sqlx::sqlite::{SqliteQueryResult, SqliteRow};
 use std::error::Error;
 
 pub type DbPool = SqlitePool;
@@ -52,4 +53,44 @@ where
         .await?;
 
     Ok(rows)
+}
+
+pub async fn execute_query_with_params<'e, E, F>(
+    executor: E,
+    query: &'e str,
+    bind_params: F,
+) -> Result<Vec<SqliteRow>, Box<dyn std::error::Error>>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+    F: FnOnce(Query<'e, Sqlite, <Sqlite as sqlx::database::HasArguments<'e>>::Arguments>)
+        -> Query<'e, Sqlite, <Sqlite as sqlx::database::HasArguments<'e>>::Arguments>,
+{
+    let query_builder = sqlx::query(query);
+    let query_builder = bind_params(query_builder);
+
+    let rows = query_builder
+        .fetch_all(executor)
+        .await?;
+
+    Ok(rows)
+}
+
+pub async fn execute_command_with_params<'e, E, F>(
+    executor: E,
+    query: &'e str,
+    bind_params: F,
+) -> Result<SqliteQueryResult, Box<dyn std::error::Error>>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+    F: FnOnce(Query<'e, Sqlite, <Sqlite as sqlx::database::HasArguments<'e>>::Arguments>)
+        -> Query<'e, Sqlite, <Sqlite as sqlx::database::HasArguments<'e>>::Arguments>,
+{
+    let query_builder = sqlx::query(query);
+    let query_builder = bind_params(query_builder);
+
+    let result = query_builder
+        .execute(executor)
+        .await?;
+
+    Ok(result)
 }

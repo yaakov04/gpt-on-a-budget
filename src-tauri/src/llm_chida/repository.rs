@@ -6,7 +6,6 @@ use crate::database_chida::models::llm_provider::LlmProvider;
 
 pub type DbPool = SqlitePool;
 
-//pub async fn get_all(db_pool: &DbPool) -> Vec<Llm> {
 pub async fn get_all(db_pool: &DbPool) -> Result<Vec<Llm>, Box<dyn std::error::Error>> {
     // obtener los llm
     let consulta = "SELECT id, model_name, provider_id, is_default FROM llm_models;";
@@ -147,10 +146,10 @@ pub async fn set_default(db_pool: &DbPool, id: i32) -> Result<(), Box<dyn std::e
 
     // Reset default
     let query_reset_default = "UPDATE llm_models SET is_default = 0";
-    if let Err(e) = 
-    database_chida::connection::execute_query(
-        transaction.as_mut(), 
-        query_reset_default
+    if let Err(e) = database_chida::connection::execute_command_with_params(
+        transaction.as_mut(),
+        query_reset_default,
+        |qb| qb,
     ).await {
         log::error!("Error en reset default: {}", e);
         return Err(e);
@@ -158,14 +157,22 @@ pub async fn set_default(db_pool: &DbPool, id: i32) -> Result<(), Box<dyn std::e
 
     // Set new default
     let query_set_default = "UPDATE llm_models SET is_default = 1 WHERE id = ?";
-    if let Err(e) = 
-    database_chida::connection::execute_query_with_param(
-        transaction.as_mut(), 
-        query_set_default, 
-        &id.to_string()
+    match database_chida::connection::execute_command_with_params(
+        transaction.as_mut(),
+        query_set_default,
+        |qb| qb.bind(id),
     ).await {
-        log::error!("Error al establecer nuevo default: {}", e);
-        return Err(e);
+        Ok(result) if result.rows_affected() == 1 => {}
+        Ok(result) => {
+            log::warn!(
+                "Actualización de default afectó {} filas, se esperaba 1",
+                result.rows_affected()
+            );
+        }
+        Err(e) => {
+            log::error!("Error al establecer nuevo default: {}", e);
+            return Err(e);
+        }
     }
 
     transaction.commit().await?;
@@ -211,4 +218,3 @@ pub async fn get_provider_by_id(db_pool: &DbPool, id:i32) -> Result<LlmProvider,
 
     Ok(llm_provider)
 }
-
