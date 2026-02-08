@@ -1,4 +1,4 @@
-pub struct LlmProvider {
+pub struct LlmProviderModel {
     pub id: i32,
-    pub provider_name: String
+    pub provider_name: String,
 }

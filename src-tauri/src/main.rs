@@ -4,6 +4,7 @@
 mod prueba_chida;
 mod database_chida;
 mod llm_chida;
+mod conversation;
 
 fn main() {
     // logger

@@ -1,12 +1,12 @@
 use sqlx::{Row, SqlitePool};
 
 use crate::database_chida;
-use crate::database_chida::models::llm::Llm;
-use crate::database_chida::models::llm_provider::LlmProvider;
+use crate::database_chida::models::llm::LlmModel;
+use crate::database_chida::models::llm_provider::LlmProviderModel;
 
 pub type DbPool = SqlitePool;
 
-pub async fn get_all(db_pool: &DbPool) -> Result<Vec<Llm>, Box<dyn std::error::Error>> {
+pub async fn get_all(db_pool: &DbPool) -> Result<Vec<LlmModel>, Box<dyn std::error::Error>> {
     // obtener los llm
     let consulta = "SELECT id, model_name, provider_id, is_default FROM llm_models;";
 
@@ -29,7 +29,7 @@ pub async fn get_all(db_pool: &DbPool) -> Result<Vec<Llm>, Box<dyn std::error::E
     let mut llms = Vec::new();
 
     for row in llm_results {
-        let llm = Llm {
+        let llm = LlmModel {
             id: row.get("id"),
             model_name: row.get("model_name"),
             provider_id: row.get("provider_id"),
@@ -42,7 +42,7 @@ pub async fn get_all(db_pool: &DbPool) -> Result<Vec<Llm>, Box<dyn std::error::E
     Ok(llms) // return
 }
 
-pub async fn get_by_id(db_pool: &DbPool, id:i32) -> Result<Llm, Box<dyn std::error::Error>> {
+pub async fn get_by_id(db_pool: &DbPool, id:i32) -> Result<LlmModel, Box<dyn std::error::Error>> {
     // obtener los llm
     //let consulta = "SELECT id, model_name, provider_id, is_default FROM llm_models WHERE id = ?;";
     let consulta = r#"
@@ -79,7 +79,7 @@ pub async fn get_by_id(db_pool: &DbPool, id:i32) -> Result<Llm, Box<dyn std::err
     let row = &llm_results[0];
 
     // mapeando el elemento
-    let llm = Llm {
+    let llm = LlmModel {
         id: row.get("id"),
         model_name: row.get("model_name"),
         provider_id: row.get("provider_id"),
@@ -89,7 +89,7 @@ pub async fn get_by_id(db_pool: &DbPool, id:i32) -> Result<Llm, Box<dyn std::err
     Ok(llm)
 }
 
-pub async fn get_default(db_pool: &DbPool) -> Result<Llm, Box<dyn std::error::Error>> {
+pub async fn get_default(db_pool: &DbPool) -> Result<LlmModel, Box<dyn std::error::Error>> {
     // obtener los llm
     let consulta = r#"
         SELECT id, model_name, provider_id, is_default
@@ -125,7 +125,7 @@ pub async fn get_default(db_pool: &DbPool) -> Result<Llm, Box<dyn std::error::Er
     let row = &llm_results[0];
 
     // mapeando el elemento
-    let llm = Llm {
+    let llm = LlmModel {
         id: row.get("id"),
         model_name: row.get("model_name"),
         provider_id: row.get("provider_id"),
@@ -180,7 +180,7 @@ pub async fn set_default(db_pool: &DbPool, id: i32) -> Result<(), Box<dyn std::e
 }
 
 
-pub async fn get_provider_by_id(db_pool: &DbPool, id:i32) -> Result<LlmProvider, Box<dyn std::error::Error>> {
+pub async fn get_provider_by_id(db_pool: &DbPool, id:i32) -> Result<LlmProviderModel, Box<dyn std::error::Error>> {
         let consulta = r#"
         SELECT id, provider_name
         FROM llm_providers 
@@ -211,7 +211,7 @@ pub async fn get_provider_by_id(db_pool: &DbPool, id:i32) -> Result<LlmProvider,
     // extrayendo el 1er elemento
     let row = &llm_provider_result[0];
 
-    let llm_provider = LlmProvider {
+    let llm_provider = LlmProviderModel {
         id: row.get("id"),
         provider_name: row.get("provider_name"),
     };
