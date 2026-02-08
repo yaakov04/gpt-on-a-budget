@@ -1,3 +1,5 @@
+use crate::conversation;
+use crate::conversation::dto::CreateConversationDto;
 use crate::database_chida;
 use crate::llm_chida;
 
@@ -8,6 +10,8 @@ async fn run_async() {
     let db_pool = database_chida::connection::init_db(db_url)
         .await
         .expect("Failed to initialize database");
+
+    ///////
 
     // Obtener todos los llm
     let llms_result = llm_chida::repository::get_all(&db_pool).await;
@@ -40,7 +44,6 @@ async fn run_async() {
         println!()
     }
 
-    // ========================================
 
     // obtener uno
 
@@ -72,7 +75,6 @@ async fn run_async() {
     println!("Provider: {}", provider.provider_name);
     println!();
 
-    // ========================================
 
     // obtener default
     println!("Obtener modelo por default");
@@ -102,13 +104,42 @@ async fn run_async() {
     println!("Provider: {}", provider_default.provider_name);
     println!();
 
-    // ========================================
+    
 
     // set default
     llm_chida::repository::set_default(&db_pool, 4).await;
 
 
     // ========================================
+
+    // crear conversacion
+    let create_conversation = CreateConversationDto {
+        title: "Otro gato".to_string(),
+        llm_model_id: 2
+    };
+    //conversation::repository::create(&db_pool, create_conversation).await;
+
+
+    // eliminar
+    //conversation::repository::delete_by_id(&db_pool, 3).await;
+
+    // obtener todas las conversaciones
+    let conversation_raw_results  = conversation::repository::get_all(&db_pool).await;
+    let conversation_results = match conversation_raw_results {
+        Ok(result) => result,
+        Err(e) => {
+            log::error!("Error al extraer el resultado: {}", e);
+            return;
+        }
+    };
+
+    println!("Todas las conversaciones");
+    for conversation in conversation_results {
+        println!("Conversacion {}: {}", conversation.id, conversation.title);
+        println!()
+    }
+
+
 
 }
 
