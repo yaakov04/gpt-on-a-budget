@@ -12,7 +12,10 @@ pub async fn get_all(db_pool: &DbPool) -> Result<Vec<Llm>, Box<dyn std::error::E
     let consulta = "SELECT id, model_name, provider_id, is_default FROM llm_models;";
 
     // obteniendo la respuesta cruda
-    let llm_raw_results = database_chida::connection::execute_query(&db_pool, consulta).await;
+    let llm_raw_results = 
+    database_chida::connection::execute_query(
+        db_pool, 
+        consulta).await;
 
     // extrayendo las filas
     let llm_results = match llm_raw_results {
@@ -53,7 +56,7 @@ pub async fn get_by_id(db_pool: &DbPool, id:i32) -> Result<Llm, Box<dyn std::err
 
     // obteniendo la respuesta cruda
     let llm_raw_results = database_chida::connection::execute_query_with_param(
-        &db_pool, 
+        db_pool, 
         consulta, 
         &id.to_string()
     ).await;
@@ -76,7 +79,51 @@ pub async fn get_by_id(db_pool: &DbPool, id:i32) -> Result<Llm, Box<dyn std::err
     // extrayendo el 1er elemento
     let row = &llm_results[0];
 
+    // mapeando el elemento
+    let llm = Llm {
+        id: row.get("id"),
+        model_name: row.get("model_name"),
+        provider_id: row.get("provider_id"),
+        is_default: row.get("is_default"),
+    };
 
+    Ok(llm)
+}
+
+pub async fn get_default(db_pool: &DbPool) -> Result<Llm, Box<dyn std::error::Error>> {
+    // obtener los llm
+    let consulta = r#"
+        SELECT id, model_name, provider_id, is_default
+        FROM llm_models 
+        WHERE id = ?
+        LIMIT 1
+        ;
+    "#;
+
+    // obteniendo la respuesta cruda
+    let llm_raw_results = database_chida::connection::execute_query_with_param(
+        db_pool, 
+        consulta, 
+        "1"
+    ).await;
+
+    // extrayendo las filas
+    let llm_results = match llm_raw_results {
+        Ok(rows) => rows,
+        Err(e) => {
+            log::error!("Error al ejecutar la consulta: {}", e);
+            return Err(Box::from("Error ejecutando la consulta"));  // Salida temprana en caso de error
+        }
+    };
+
+    // validar al menos un resultado
+    if  llm_results.is_empty() {
+        log::error!("No se encontraron resultados para el ID proporcionado.");
+        return Err(Box::from("No se encontraron resultados para el ID proporcionado."));
+    }
+
+    // extrayendo el 1er elemento
+    let row = &llm_results[0];
 
     // mapeando el elemento
     let llm = Llm {
@@ -89,6 +136,43 @@ pub async fn get_by_id(db_pool: &DbPool, id:i32) -> Result<Llm, Box<dyn std::err
     Ok(llm)
 }
 
+pub async fn set_default(db_pool: &DbPool, id: i32) -> Result<(), Box<dyn std::error::Error>> {
+    let mut transaction = match db_pool.begin().await {
+        Ok(result) => result,
+        Err(e) => {
+            log::error!("Error al iniciar la transacción: {}", e);
+            return Err(Box::from("Error al iniciar la transacción"));
+        }
+    };
+
+    // Reset default
+    let query_reset_default = "UPDATE llm_models SET is_default = 0";
+    if let Err(e) = 
+    database_chida::connection::execute_query(
+        transaction.as_mut(), 
+        query_reset_default
+    ).await {
+        log::error!("Error en reset default: {}", e);
+        return Err(e);
+    }
+
+    // Set new default
+    let query_set_default = "UPDATE llm_models SET is_default = 1 WHERE id = ?";
+    if let Err(e) = 
+    database_chida::connection::execute_query_with_param(
+        transaction.as_mut(), 
+        query_set_default, 
+        &id.to_string()
+    ).await {
+        log::error!("Error al establecer nuevo default: {}", e);
+        return Err(e);
+    }
+
+    transaction.commit().await?;
+    Ok(())
+}
+
+
 pub async fn get_provider_by_id(db_pool: &DbPool, id:i32) -> Result<LlmProvider, Box<dyn std::error::Error>> {
         let consulta = r#"
         SELECT id, provider_name
@@ -99,7 +183,7 @@ pub async fn get_provider_by_id(db_pool: &DbPool, id:i32) -> Result<LlmProvider,
     "#;
 
     let llm_provider_raw_result = database_chida::connection::execute_query_with_param(
-        &db_pool, 
+        db_pool, 
         consulta, 
         &id.to_string()
     ).await;

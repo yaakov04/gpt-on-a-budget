@@ -9,6 +9,7 @@ async fn run_async() {
         .await
         .expect("Failed to initialize database");
 
+    // Obtener todos los llm
     let llms_result = llm_chida::repository::get_all(&db_pool).await;
 
     let llms = match llms_result {
@@ -41,6 +42,8 @@ async fn run_async() {
 
     // ========================================
 
+    // obtener uno
+
     let selected_model_id = 3;
     println!("Modelo seleccionado: {}", selected_model_id);
 
@@ -67,6 +70,46 @@ async fn run_async() {
 
     println!("Modelo encontrado: {}", gpt4.model_name);
     println!("Provider: {}", provider.provider_name);
+    println!();
+
+    // ========================================
+
+    // obtener default
+    println!("Obtener modelo por default");
+
+    let llm_default_result = 
+    llm_chida::repository::get_default(&db_pool).await;
+
+    let llm_default = match llm_default_result {
+        Ok(result) => result,
+        Err(e) => {
+            log::error!("Error al extraer el resultado: {}", e);
+            return;
+        }
+    };
+
+    let provider_default_result = 
+    llm_chida::repository::get_provider_by_id(&db_pool, llm_default.provider_id).await;
+    let provider_default = match provider_default_result {
+        Ok(result) => result,
+        Err(e) => {
+            log::error!("Error al ejecutar la consulta: {}", e);
+            return; // Salida temprana en caso de error
+        }
+    };
+
+    println!("Modelo por default: {}", llm_default.model_name);
+    println!("Provider: {}", provider_default.provider_name);
+    println!();
+
+    // ========================================
+
+    // set default
+    llm_chida::repository::set_default(&db_pool, 4).await;
+
+
+    // ========================================
+
 }
 
 pub fn run() {

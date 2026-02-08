@@ -1,5 +1,6 @@
 use anyhow::Result;
-use sqlx::{SqlitePool, Sqlite, migrate::MigrateDatabase, Pool};
+use sqlx::{Sqlite, SqlitePool, migrate::MigrateDatabase, Executor};
+use sqlx::sqlite::SqliteRow;
 use std::error::Error;
 
 pub type DbPool = SqlitePool;
@@ -23,25 +24,32 @@ pub async fn init_db(db_url: &str) -> Result<DbPool> {
     Ok(pool)
 }
 
-pub async fn execute_query(pool: &Pool<Sqlite>, query: &str) -> Result<Vec<sqlx::sqlite::SqliteRow>, Box<dyn Error>> {
+pub async fn execute_query<'e, E>(
+    executor: E,
+    query: &'e str,
+) -> Result<Vec<SqliteRow>, Box<dyn Error>>
+where
+    E: Executor<'e, Database = Sqlite>,
+{
     let rows = sqlx::query(query)
-        .fetch_all(pool)
-        .await
-        .map_err(|e| e.to_string())?;
+        .fetch_all(executor)
+        .await?;
 
     Ok(rows)
 }
 
-pub async fn execute_query_with_param(
-    pool: &Pool<Sqlite>, 
-    query: &str, 
-    param: &str,
-) -> Result<Vec<sqlx::sqlite::SqliteRow>, Box<dyn Error>> {
+pub async fn execute_query_with_param<'e, E>(
+    executor: E,
+    query: &'e str,
+    param: &'e str,
+) -> Result<Vec<SqliteRow>, Box<dyn std::error::Error>>
+where
+    E: Executor<'e, Database = Sqlite>,
+{
     let rows = sqlx::query(query)
         .bind(param)
-        .fetch_all(pool)
-        .await
-        .map_err(|e| e.to_string())?;
+        .fetch_all(executor)
+        .await?;
 
     Ok(rows)
 }
