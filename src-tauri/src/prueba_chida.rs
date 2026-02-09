@@ -123,6 +123,14 @@ async fn run_async() {
     // eliminar
     //conversation::repository::delete_by_id(&db_pool, 3).await;
 
+    // agregar un mensaje
+    /*conversation::repository::add_message(
+        &db_pool, 
+        2, 
+        "assistant", 
+        "Hola, la verdad es que solo eres un bueno para nada"
+    ).await;*/
+
     // obtener todas las conversaciones
     let conversation_raw_results  = conversation::repository::get_all(&db_pool).await;
     let conversation_results = match conversation_raw_results {
@@ -133,9 +141,25 @@ async fn run_async() {
         }
     };
 
-    println!("Todas las conversaciones");
+    println!("=============Todas las conversaciones=============");
     for conversation in conversation_results {
+        // obtener mensajes
+        let messages_raw_result = 
+        conversation::repository::get_messages_by_conversation_id(
+            &db_pool, 
+            conversation.id.into()
+        ).await;
+
+        let messages_result = match messages_raw_result {
+            Ok(result) => result,
+            Err(e) => {
+                log::error!("Error al extraer los mensajes: {}", e);
+                return ;
+            }
+        };
+
         println!("Conversacion {}: {}", conversation.id, conversation.title);
+        println!("Numeros de mensajes: {}", messages_result.len());
         println!()
     }
 

@@ -3,6 +3,7 @@ use sqlx::{Row, SqlitePool};
 use crate::conversation::dto::CreateConversationDto;
 use crate::database_chida;
 use crate::database_chida::models::conversation::ConversationModel;
+use crate::database_chida::models::messages::MessageModel;
 
 pub type DbPool = SqlitePool;
 
@@ -87,5 +88,122 @@ pub async fn delete_by_id(db_pool: &DbPool, conversation_id: i64) -> Result<u64,
             log::error!("Error al eliminar conversación {}: {}", conversation_id, e);
             Err(e)
         }
+    }
+}
+
+pub async fn get_messages_by_conversation_id(db_pool: &DbPool, conversation_id: i64) -> Result<Vec<MessageModel>, Box<dyn std::error::Error>> {
+    let query = r#"
+    SELECT id, conversation_id, role, content, created_at
+    FROM messages
+    WHERE conversation_id = ?
+    ORDER BY created_at ASC;
+    "#;
+
+    let message_raw_results = database_chida::connection::execute_query_with_params(
+        db_pool,
+        query,
+        |qb| qb.bind(conversation_id),
+    ).await;
+
+    let message_rows = match message_raw_results {
+        Ok(rows) => rows,
+        Err(e) => {
+            log::error!(
+                "Error al obtener mensajes de la conversación {}: {}",
+                conversation_id,
+                e
+            );
+            return Err(e);
+        }
+    };
+
+    let mut messages = Vec::new();
+
+    for row in message_rows {
+        let message = MessageModel {
+            id: row.get("id"),
+            conversation_id: row.get("conversation_id"),
+            role: row.get("role"),
+            content: row.get("content"),
+            created_at: row.get("created_at"),
+        };
+
+        messages.push(message);
+    }
+
+    Ok(messages)
+}
+
+pub async fn add_message(
+    db_pool: &DbPool,
+    conversation_id: i64,
+    role: &str,
+    content: &str,
+) -> Result<MessageModel, Box<dyn std::error::Error>> {
+    let insert_query = r#"
+    INSERT INTO messages
+    (conversation_id, role, content)
+    VALUES (?, ?, ?);
+    "#;
+
+    let insert_result = database_chida::connection::execute_command_with_params(
+        db_pool,
+        insert_query,
+        |qb| qb.bind(conversation_id).bind(role).bind(content),
+    ).await;
+
+    let insert_result = match insert_result {
+        Ok(result) => result,
+        Err(e) => {
+            log::error!(
+                "Error al insertar mensaje para la conversación {}: {}",
+                conversation_id,
+                e
+            );
+            return Err(e);
+        }
+    };
+
+    let message_id = insert_result.last_insert_rowid();
+
+    let fetch_query = r#"
+    SELECT id, conversation_id, role, content, created_at
+    FROM messages
+    WHERE id = ?
+    LIMIT 1;
+    "#;
+
+    let mut inserted_rows = match database_chida::connection::execute_query_with_params(
+        db_pool,
+        fetch_query,
+        |qb| qb.bind(message_id),
+    ).await {
+        Ok(rows) => rows,
+        Err(e) => {
+            log::error!(
+                "Error al recuperar el mensaje insertado {}: {}",
+                message_id,
+                e
+            );
+            return Err(e);
+        }
+    };
+
+    if let Some(row) = inserted_rows.pop() {
+        let message = MessageModel {
+            id: row.get("id"),
+            conversation_id: row.get("conversation_id"),
+            role: row.get("role"),
+            content: row.get("content"),
+            created_at: row.get("created_at"),
+        };
+
+        Ok(message)
+    } else {
+        log::error!(
+            "No se encontró el mensaje recién insertado con id {}",
+            message_id
+        );
+        Err(Box::from("El mensaje insertado no pudo recuperarse"))
     }
 }
