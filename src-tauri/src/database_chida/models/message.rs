@@ -1,3 +1,6 @@
+use serde::Serialize;
+
+#[derive(Serialize)]
 pub struct MessageModel {
     pub id: i64,
     pub conversation_id: i64,
