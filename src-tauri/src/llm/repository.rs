@@ -1,18 +1,18 @@
 use sqlx::{Row, SqlitePool};
 
-use crate::database_chida;
-use crate::database_chida::models::llm::LlmModel;
-use crate::database_chida::models::llm_provider::LlmProviderModel;
+use crate::db;
+use crate::db::models::llm::LlmModel;
+use crate::db::models::llm_provider::LlmProviderModel;
 
 pub type DbPool = SqlitePool;
 
-pub async fn get_all(db_pool: &DbPool) -> Result<Vec<LlmModel>, Box<dyn std::error::Error>> {
+pub async fn get_all(db_pool: &DbPool) -> Result<Vec<LlmModel>, Box<dyn std::error::Error + Send + Sync>> {
     // obtener los llm
     let consulta = "SELECT id, model_name, provider_id, is_default FROM llm_models;";
 
     // obteniendo la respuesta cruda
     let llm_raw_results = 
-    database_chida::connection::execute_query(
+    db::connection::execute_query(
         db_pool, 
         consulta).await;
 
@@ -42,7 +42,7 @@ pub async fn get_all(db_pool: &DbPool) -> Result<Vec<LlmModel>, Box<dyn std::err
     Ok(llms) // return
 }
 
-pub async fn get_by_id(db_pool: &DbPool, id:i32) -> Result<LlmModel, Box<dyn std::error::Error>> {
+pub async fn get_by_id(db_pool: &DbPool, id:i32) -> Result<LlmModel, Box<dyn std::error::Error + Send + Sync>> {
     // obtener los llm
     //let consulta = "SELECT id, model_name, provider_id, is_default FROM llm_models WHERE id = ?;";
     let consulta = r#"
@@ -54,7 +54,7 @@ pub async fn get_by_id(db_pool: &DbPool, id:i32) -> Result<LlmModel, Box<dyn std
     "#;
 
     // obteniendo la respuesta cruda
-    let llm_raw_results = database_chida::connection::execute_query_with_param(
+    let llm_raw_results = db::connection::execute_query_with_param(
         db_pool, 
         consulta, 
         &id.to_string()
@@ -89,21 +89,20 @@ pub async fn get_by_id(db_pool: &DbPool, id:i32) -> Result<LlmModel, Box<dyn std
     Ok(llm)
 }
 
-pub async fn get_default(db_pool: &DbPool) -> Result<LlmModel, Box<dyn std::error::Error>> {
+pub async fn get_default(db_pool: &DbPool) -> Result<LlmModel, Box<dyn std::error::Error + Send + Sync>> {
     // obtener los llm
     let consulta = r#"
         SELECT id, model_name, provider_id, is_default
         FROM llm_models 
-        WHERE id = ?
+        WHERE is_default = 1
         LIMIT 1
         ;
     "#;
 
     // obteniendo la respuesta cruda
-    let llm_raw_results = database_chida::connection::execute_query_with_param(
+    let llm_raw_results = db::connection::execute_query(
         db_pool, 
-        consulta, 
-        "1"
+        consulta
     ).await;
 
     // extrayendo las filas
@@ -117,8 +116,8 @@ pub async fn get_default(db_pool: &DbPool) -> Result<LlmModel, Box<dyn std::erro
 
     // validar al menos un resultado
     if  llm_results.is_empty() {
-        log::error!("No se encontraron resultados para el ID proporcionado.");
-        return Err(Box::from("No se encontraron resultados para el ID proporcionado."));
+        log::error!("No hay ningún modelo marcado como default.");
+        return Err(Box::from("No hay ningún modelo marcado como default."));
     }
 
     // extrayendo el 1er elemento
@@ -135,7 +134,7 @@ pub async fn get_default(db_pool: &DbPool) -> Result<LlmModel, Box<dyn std::erro
     Ok(llm)
 }
 
-pub async fn set_default(db_pool: &DbPool, id: i32) -> Result<(), Box<dyn std::error::Error>> {
+pub async fn set_default(db_pool: &DbPool, id: i32) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let mut transaction = match db_pool.begin().await {
         Ok(result) => result,
         Err(e) => {
@@ -146,7 +145,7 @@ pub async fn set_default(db_pool: &DbPool, id: i32) -> Result<(), Box<dyn std::e
 
     // Reset default
     let query_reset_default = "UPDATE llm_models SET is_default = 0";
-    if let Err(e) = database_chida::connection::execute_command_with_params(
+    if let Err(e) = db::connection::execute_command_with_params(
         transaction.as_mut(),
         query_reset_default,
         |qb| qb,
@@ -157,7 +156,7 @@ pub async fn set_default(db_pool: &DbPool, id: i32) -> Result<(), Box<dyn std::e
 
     // Set new default
     let query_set_default = "UPDATE llm_models SET is_default = 1 WHERE id = ?";
-    match database_chida::connection::execute_command_with_params(
+    match db::connection::execute_command_with_params(
         transaction.as_mut(),
         query_set_default,
         |qb| qb.bind(id),
@@ -180,7 +179,7 @@ pub async fn set_default(db_pool: &DbPool, id: i32) -> Result<(), Box<dyn std::e
 }
 
 
-pub async fn get_provider_by_id(db_pool: &DbPool, id:i32) -> Result<LlmProviderModel, Box<dyn std::error::Error>> {
+pub async fn get_provider_by_id(db_pool: &DbPool, id:i32) -> Result<LlmProviderModel, Box<dyn std::error::Error + Send + Sync>> {
         let consulta = r#"
         SELECT id, provider_name
         FROM llm_providers 
@@ -189,7 +188,7 @@ pub async fn get_provider_by_id(db_pool: &DbPool, id:i32) -> Result<LlmProviderM
         ;
     "#;
 
-    let llm_provider_raw_result = database_chida::connection::execute_query_with_param(
+    let llm_provider_raw_result = db::connection::execute_query_with_param(
         db_pool, 
         consulta, 
         &id.to_string()

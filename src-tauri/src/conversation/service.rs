@@ -5,10 +5,10 @@ use crate::conversation::{
     dto::{CreateConversationDto, ResponseConversationDto},
     repository,
 };
+use crate::db::models::message::MessageModel;
 
 pub type DbPool = SqlitePool;
 
-#[tauri::command]
 pub async fn get_all(db_pool: State<'_, DbPool>) -> Result<Vec<ResponseConversationDto>, String> {
     // obtener todas las conversaciones
     let conversation_raw_results = repository::get_all(&db_pool).await;
@@ -47,7 +47,6 @@ pub async fn get_all(db_pool: State<'_, DbPool>) -> Result<Vec<ResponseConversat
     Ok(conversations)
 }
 
-#[tauri::command]
 pub async fn create(
     db_pool: State<'_, DbPool>,
     title: String,
@@ -88,4 +87,32 @@ pub async fn create(
     };
 
     Ok(created_conversation)
+}
+
+pub async fn delete_by_id(
+    db_pool: State<'_, DbPool>,
+    conversation_id: i64,
+) -> Result<i64, String> {
+    match repository::delete_by_id(&db_pool, conversation_id).await {
+        Ok(rows_affected) if rows_affected > 0 => Ok(conversation_id),
+        Ok(_) => Err(format!("La conversación {conversation_id} no existe")),
+        Err(e) => {
+            log::error!("Error al eliminar la conversación {e}");
+            Err(format!("Error al eliminar la conversación {e}"))
+        }
+    }
+}
+
+pub async fn add_message(
+    db_pool: State<'_, DbPool>,
+    conversation_id: i64,
+    role: String,
+    content: String,
+) -> Result<MessageModel, String> {
+    repository::add_message(&db_pool, conversation_id, &role, &content)
+        .await
+        .map_err(|e| {
+            log::error!("Error al guardar el mensaje: {e}");
+            "Error al guardar el mensaje".to_string()
+        })
 }

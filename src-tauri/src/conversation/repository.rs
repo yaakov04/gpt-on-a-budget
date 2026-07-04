@@ -1,9 +1,9 @@
 use sqlx::{Row, SqlitePool};
 
 use crate::conversation::dto::CreateConversationDto;
-use crate::database_chida;
-use crate::database_chida::models::conversation::ConversationModel;
-use crate::database_chida::models::message::MessageModel;
+use crate::db;
+use crate::db::models::conversation::ConversationModel;
+use crate::db::models::message::MessageModel;
 
 pub type DbPool = SqlitePool;
 
@@ -16,7 +16,7 @@ pub async fn get_all(
     ORDER BY created_at DESC
     "#;
 
-    let conversation_raw_results = database_chida::connection::execute_query(db_pool, query).await;
+    let conversation_raw_results = db::connection::execute_query(db_pool, query).await;
 
     let conversation_results = match conversation_raw_results {
         Ok(rows) => rows,
@@ -45,7 +45,7 @@ pub async fn get_all(
 pub async fn create(
     db_pool: &DbPool,
     create_conversation: CreateConversationDto,
-) -> Result<i64, Box<dyn std::error::Error>> {
+) -> Result<i64, Box<dyn std::error::Error + Send + Sync>> {
     let query = r#"
     INSERT INTO conversations
     (title, llm_model_id)
@@ -57,7 +57,7 @@ pub async fn create(
         llm_model_id,
     } = create_conversation;
 
-    match database_chida::connection::execute_command_with_params(db_pool, query, |qb| {
+    match db::connection::execute_command_with_params(db_pool, query, |qb| {
         qb.bind(title).bind(llm_model_id)
     })
     .await
@@ -80,13 +80,13 @@ pub async fn create(
 pub async fn delete_by_id(
     db_pool: &DbPool,
     conversation_id: i64,
-) -> Result<u64, Box<dyn std::error::Error>> {
+) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
     let query = r#"
     DELETE FROM conversations
     WHERE id = ?;
     "#;
 
-    match database_chida::connection::execute_command_with_params(db_pool, query, |qb| {
+    match db::connection::execute_command_with_params(db_pool, query, |qb| {
         qb.bind(conversation_id)
     })
     .await
@@ -102,7 +102,7 @@ pub async fn delete_by_id(
 pub async fn get_messages_by_conversation_id(
     db_pool: &DbPool,
     conversation_id: i64,
-) -> Result<Vec<MessageModel>, Box<dyn std::error::Error>> {
+) -> Result<Vec<MessageModel>, Box<dyn std::error::Error + Send + Sync>> {
     let query = r#"
     SELECT id, conversation_id, role, content, created_at
     FROM messages
@@ -111,7 +111,7 @@ pub async fn get_messages_by_conversation_id(
     "#;
 
     let message_raw_results =
-        database_chida::connection::execute_query_with_params(db_pool, query, |qb| {
+        db::connection::execute_query_with_params(db_pool, query, |qb| {
             qb.bind(conversation_id)
         })
         .await;
@@ -150,7 +150,7 @@ pub async fn add_message(
     conversation_id: i64,
     role: &str,
     content: &str,
-) -> Result<MessageModel, Box<dyn std::error::Error>> {
+) -> Result<MessageModel, Box<dyn std::error::Error + Send + Sync>> {
     let insert_query = r#"
     INSERT INTO messages
     (conversation_id, role, content)
@@ -158,7 +158,7 @@ pub async fn add_message(
     "#;
 
     let insert_result =
-        database_chida::connection::execute_command_with_params(db_pool, insert_query, |qb| {
+        db::connection::execute_command_with_params(db_pool, insert_query, |qb| {
             qb.bind(conversation_id).bind(role).bind(content)
         })
         .await;
@@ -185,7 +185,7 @@ pub async fn add_message(
     "#;
 
     let mut inserted_rows =
-        match database_chida::connection::execute_query_with_params(db_pool, fetch_query, |qb| {
+        match db::connection::execute_query_with_params(db_pool, fetch_query, |qb| {
             qb.bind(message_id)
         })
         .await

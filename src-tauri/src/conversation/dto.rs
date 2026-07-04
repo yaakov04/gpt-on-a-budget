@@ -1,6 +1,5 @@
-use crate::database_chida::models::message::MessageModel;
+use crate::db::models::message::MessageModel;
 use serde::Serialize;
-
 
 #[derive(Serialize)]
 pub struct CreateConversationDto {

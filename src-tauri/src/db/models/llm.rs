@@ -1,3 +1,6 @@
+use serde::Serialize;
+
+#[derive(Serialize)]
 pub struct LlmModel {
     pub id: i32,
     pub model_name: String,
