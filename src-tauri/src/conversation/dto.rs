@@ -2,9 +2,9 @@ use crate::db::models::message::MessageModel;
 use serde::Serialize;
 
 #[derive(Serialize)]
-pub struct CreateConversationDto {
-    pub title: String,
-    pub llm_model_id: i64,
+pub struct ChatTurn {
+    pub user: MessageModel,
+    pub assistant: MessageModel,
 }
 
 #[derive(Serialize)]

@@ -1,221 +1,108 @@
-use sqlx::{Row, SqlitePool};
+use super::dto::ChatTurn;
+use crate::{
+    db::{
+        connection::DbPool,
+        models::{conversation::ConversationModel, message::MessageModel},
+    },
+    error::{AppError, Result},
+};
 
-use crate::conversation::dto::CreateConversationDto;
-use crate::db;
-use crate::db::models::conversation::ConversationModel;
-use crate::db::models::message::MessageModel;
-
-pub type DbPool = SqlitePool;
-
-pub async fn get_all(
-    db_pool: &DbPool,
-) -> Result<Vec<ConversationModel>, Box<dyn std::error::Error + Send + Sync>> {
-    let query = r#"
-    SELECT id, title, llm_model_id, created_at 
-    FROM conversations 
-    ORDER BY created_at DESC
-    "#;
-
-    let conversation_raw_results = db::connection::execute_query(db_pool, query).await;
-
-    let conversation_results = match conversation_raw_results {
-        Ok(rows) => rows,
-        Err(e) => {
-            log::error!("Error al ejecutar la consulta: {}", e);
-            return Err(Box::from("Error ejecutando la consulta")); // Salida temprana en caso de error
-        }
-    };
-
-    let mut conversations = Vec::new();
-
-    for row in conversation_results {
-        let conversation = ConversationModel {
-            id: row.get("id"),
-            title: row.get("title"),
-            llm_model_id: row.get("llm_model_id"),
-            created_at: row.get("created_at"),
-        };
-
-        conversations.push(conversation);
-    }
-
-    Ok(conversations)
+pub async fn get_all(pool: &DbPool) -> Result<Vec<ConversationModel>> {
+    Ok(sqlx::query_as(
+        "SELECT id, title, llm_model_id, created_at FROM conversations ORDER BY id DESC",
+    )
+    .fetch_all(pool)
+    .await?)
 }
 
-pub async fn create(
-    db_pool: &DbPool,
-    create_conversation: CreateConversationDto,
-) -> Result<i64, Box<dyn std::error::Error + Send + Sync>> {
-    let query = r#"
-    INSERT INTO conversations
-    (title, llm_model_id)
-    VALUES(?, ?);
-    "#;
-
-    let CreateConversationDto {
-        title,
-        llm_model_id,
-    } = create_conversation;
-
-    match db::connection::execute_command_with_params(db_pool, query, |qb| {
-        qb.bind(title).bind(llm_model_id)
-    })
-    .await
-    {
-        Ok(result) if result.rows_affected() == 1 => Ok(result.last_insert_rowid()),
-        Ok(result) => {
-            log::warn!(
-                "Insert de conversación afectó {} filas, se esperaba 1",
-                result.rows_affected()
-            );
-            Ok(result.last_insert_rowid())
-        }
-        Err(e) => {
-            log::error!("Error al establecer nuevo default: {}", e);
-            Err(e)
-        }
-    }
+pub async fn create(pool: &DbPool, title: &str, model_id: i64) -> Result<ConversationModel> {
+    sqlx::query_as(
+        "INSERT INTO conversations (title, llm_model_id)
+        SELECT ?, id FROM llm_models WHERE id = ?
+        RETURNING id, title, llm_model_id, created_at",
+    )
+    .bind(title)
+    .bind(model_id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or(AppError::ModelMissing)
 }
 
-pub async fn delete_by_id(
-    db_pool: &DbPool,
+pub async fn delete_by_id(pool: &DbPool, id: i64) -> Result<u64> {
+    Ok(sqlx::query("DELETE FROM conversations WHERE id = ?")
+        .bind(id)
+        .execute(pool)
+        .await?
+        .rows_affected())
+}
+
+pub async fn messages(pool: &DbPool, conversation_id: i64) -> Result<Vec<MessageModel>> {
+    Ok(sqlx::query_as(
+        "SELECT id, conversation_id, role, content, created_at FROM messages
+        WHERE conversation_id = ? ORDER BY id",
+    )
+    .bind(conversation_id)
+    .fetch_all(pool)
+    .await?)
+}
+
+pub async fn completed_turn(
+    pool: &DbPool,
     conversation_id: i64,
-) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
-    let query = r#"
-    DELETE FROM conversations
-    WHERE id = ?;
-    "#;
-
-    match db::connection::execute_command_with_params(db_pool, query, |qb| {
-        qb.bind(conversation_id)
-    })
-    .await
-    {
-        Ok(result) => Ok(result.rows_affected()),
-        Err(e) => {
-            log::error!("Error al eliminar conversación {}: {}", conversation_id, e);
-            Err(e)
+    request_id: &str,
+) -> Result<Option<ChatTurn>> {
+    let rows: Vec<MessageModel> = sqlx::query_as(
+        "SELECT id, conversation_id, role, content, created_at
+        FROM messages WHERE conversation_id = ? AND request_id = ? ORDER BY id",
+    )
+    .bind(conversation_id)
+    .bind(request_id)
+    .fetch_all(pool)
+    .await?;
+    let mut rows = rows.into_iter();
+    match (rows.next(), rows.next()) {
+        (None, None) => Ok(None),
+        (Some(user), Some(assistant)) if user.role == "user" && assistant.role == "assistant" => {
+            Ok(Some(ChatTurn { user, assistant }))
         }
+        _ => Err(AppError::Database),
     }
 }
 
-pub async fn get_messages_by_conversation_id(
-    db_pool: &DbPool,
+// The first write checks the snapshot used for inference, including an empty history.
+// A concurrent turn must not silently append a response built from stale context.
+pub async fn save_turn(
+    pool: &DbPool,
     conversation_id: i64,
-) -> Result<Vec<MessageModel>, Box<dyn std::error::Error + Send + Sync>> {
-    let query = r#"
-    SELECT id, conversation_id, role, content, created_at
-    FROM messages
-    WHERE conversation_id = ?
-    ORDER BY created_at ASC;
-    "#;
-
-    let message_raw_results =
-        db::connection::execute_query_with_params(db_pool, query, |qb| {
-            qb.bind(conversation_id)
-        })
-        .await;
-
-    let message_rows = match message_raw_results {
-        Ok(rows) => rows,
-        Err(e) => {
-            log::error!(
-                "Error al obtener mensajes de la conversación {}: {}",
-                conversation_id,
-                e
-            );
-            return Err(e);
-        }
-    };
-
-    let mut messages = Vec::new();
-
-    for row in message_rows {
-        let message = MessageModel {
-            id: row.get("id"),
-            conversation_id: row.get("conversation_id"),
-            role: row.get("role"),
-            content: row.get("content"),
-            created_at: row.get("created_at"),
-        };
-
-        messages.push(message);
-    }
-
-    Ok(messages)
-}
-
-pub async fn add_message(
-    db_pool: &DbPool,
-    conversation_id: i64,
-    role: &str,
+    request_id: &str,
+    last_id: Option<i64>,
     content: &str,
-) -> Result<MessageModel, Box<dyn std::error::Error + Send + Sync>> {
-    let insert_query = r#"
-    INSERT INTO messages
-    (conversation_id, role, content)
-    VALUES (?, ?, ?);
-    "#;
-
-    let insert_result =
-        db::connection::execute_command_with_params(db_pool, insert_query, |qb| {
-            qb.bind(conversation_id).bind(role).bind(content)
-        })
-        .await;
-
-    let insert_result = match insert_result {
-        Ok(result) => result,
-        Err(e) => {
-            log::error!(
-                "Error al insertar mensaje para la conversación {}: {}",
-                conversation_id,
-                e
-            );
-            return Err(e);
-        }
-    };
-
-    let message_id = insert_result.last_insert_rowid();
-
-    let fetch_query = r#"
-    SELECT id, conversation_id, role, content, created_at
-    FROM messages
-    WHERE id = ?
-    LIMIT 1;
-    "#;
-
-    let mut inserted_rows =
-        match db::connection::execute_query_with_params(db_pool, fetch_query, |qb| {
-            qb.bind(message_id)
-        })
-        .await
-        {
-            Ok(rows) => rows,
-            Err(e) => {
-                log::error!(
-                    "Error al recuperar el mensaje insertado {}: {}",
-                    message_id,
-                    e
-                );
-                return Err(e);
-            }
-        };
-
-    if let Some(row) = inserted_rows.pop() {
-        let message = MessageModel {
-            id: row.get("id"),
-            conversation_id: row.get("conversation_id"),
-            role: row.get("role"),
-            content: row.get("content"),
-            created_at: row.get("created_at"),
-        };
-
-        Ok(message)
-    } else {
-        log::error!(
-            "No se encontró el mensaje recién insertado con id {}",
-            message_id
-        );
-        Err(Box::from("El mensaje insertado no pudo recuperarse"))
-    }
+    reply: &str,
+) -> Result<ChatTurn> {
+    let mut tx = pool.begin().await?;
+    let user = sqlx::query_as(
+        "INSERT INTO messages (conversation_id, request_id, role, content)
+        SELECT id, ?, 'user', ? FROM conversations WHERE id = ?
+        AND (SELECT MAX(id) FROM messages WHERE conversation_id = ?) IS ?
+        RETURNING id, conversation_id, role, content, created_at",
+    )
+    .bind(request_id)
+    .bind(content)
+    .bind(conversation_id)
+    .bind(conversation_id)
+    .bind(last_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AppError::Conflict)?;
+    let assistant = sqlx::query_as(
+        "INSERT INTO messages (conversation_id, request_id, role, content)
+        VALUES (?, ?, 'assistant', ?) RETURNING id, conversation_id, role, content, created_at",
+    )
+    .bind(conversation_id)
+    .bind(request_id)
+    .bind(reply)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(ChatTurn { user, assistant })
 }

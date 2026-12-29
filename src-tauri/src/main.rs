@@ -6,7 +6,5 @@ fn main() {
     env_logger::init();
     log::info!("Starting the application...");
 
-    //    prueba_chida::run();
-
     gpt_on_a_budget_lib::run();
 }

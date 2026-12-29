@@ -14,11 +14,11 @@ edition = "2021"
 name = "gpt_on_a_budget_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
-[dev-dependencies]
-sqlx-cli = { version = "0.7", features = ["sqlite"] }
-
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
@@ -31,8 +31,6 @@ tokio = { version = "1", features = ["full"] }
 anyhow = "1.0"
 async-trait = "0.1"
 thiserror = "1.0"
-dotenvy = "0.15"
-chrono = { version = "0.4", features = ["serde"] }
 keyring = "2.3.2"
 log = "0.4"
 env_logger = "0.9"

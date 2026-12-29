@@ -1,71 +1,31 @@
-import { invoke } from "@tauri-apps/api/core";
-import { IConversation } from "../interfaces/ConversationInterface";
+import type { IConversation } from "../interfaces/ConversationInterface";
+import type { ConversationDto } from "../interfaces/TauriContracts";
+import { call, safeId } from "./tauri";
 
-export const getAll = async (): Promise<IConversation[]> => {
-    try {
-        const rawResult = await invoke<any[]>('get_all_conversation');
-
-        const result: IConversation[] = rawResult.map(item => {
-            const messages = item.messages.map((msg: any) => ({
-                id: msg.id,
-                conversationId: msg.conversation_id,
-                role: msg.role,
-                content: msg.content,
-                createdAt: msg.created_at
-            }));
-
-            const conversation = {
-                id: item.id,
-                title: item.title,
-                llmModelId: item.llm_model_id,
-                createdAt: item.created_at,
-                messages: messages
-            }
-
-            return conversation;
-        });
-
-        return result;
-    } catch (error) {
-        console.error(error);
-        throw error;
-    }
+function fromDto(row: ConversationDto): IConversation {
+    return {
+        id: safeId(row.id),
+        title: row.title,
+        llmModelId: safeId(row.llm_model_id),
+        createdAt: row.created_at,
+        messages: row.messages.map(message => ({
+            id: safeId(message.id),
+            conversationId: safeId(message.conversation_id),
+            role: message.role,
+            content: message.content,
+            createdAt: message.created_at,
+        })),
+    };
 }
 
-export const create = async (title: string, llmModelId: number): Promise<IConversation> => {
-    try {
-        const rawResult = await invoke<any>('create_conversation', {
-            title,
-            llmModelId
-        });
-
-        const result: IConversation = {
-            id: rawResult.id,
-            title: rawResult.title,
-            llmModelId: rawResult.llm_model_id,
-            createdAt: rawResult.created_at,
-            messages: rawResult.messages.map((msg: any) => ({
-                id: msg.id,
-                conversationId: msg.conversation_id,
-                role: msg.role,
-                content: msg.content,
-                createdAt: msg.created_at
-            }))
-        }
-
-        return result;
-    } catch (error) {
-        console.error(error);
-        throw error;
-    }
+export async function getAll(): Promise<IConversation[]> {
+    return (await call("get_all_conversation")).map(fromDto);
 }
 
-export const deleteById = async (conversationId: number) => {
-    try {
-        const resultId = await invoke<number>('delete_conversation_by_id', {conversationId})
-        return resultId;
-    } catch (error) {
-        console.error(error);
-        throw error;
-    }
+export async function create(title: string, llmModelId?: number): Promise<IConversation> {
+    return fromDto(await call("create_conversation", { title, llmModelId }));
+}
+
+export async function deleteById(conversationId: number): Promise<number> {
+    return safeId(await call("delete_conversation_by_id", { conversationId }));
 }

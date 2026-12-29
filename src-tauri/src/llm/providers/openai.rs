@@ -1,74 +1,89 @@
+use super::{ChatMessage, ChatProvider};
+use crate::{
+    crypto_manager,
+    error::{AppError, Result},
+};
 use async_trait::async_trait;
+use reqwest::StatusCode;
+use serde::Deserialize;
+use std::time::Duration;
 
-use super::{ChatMessage, LLM, MessageContent};
+pub struct OpenAIProvider;
 
-pub struct OpenAIProvider {
-    api_key: String,
-    model: String,
-    client: reqwest::Client,
+#[derive(Deserialize)]
+struct Completion {
+    choices: Vec<Choice>,
 }
 
-impl OpenAIProvider {
-    pub fn new(api_key: String, model: String) -> Self {
-        Self {
-            api_key,
-            model,
-            client: reqwest::Client::new(),
-        }
+#[derive(Deserialize)]
+struct Choice {
+    message: Reply,
+}
+
+#[derive(Deserialize)]
+struct Reply {
+    content: String,
+}
+
+fn check_status(status: StatusCode) -> Result<()> {
+    match status {
+        s if s.is_success() => Ok(()),
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(AppError::Unauthorized),
+        StatusCode::TOO_MANY_REQUESTS => Err(AppError::RateLimited),
+        s if s.is_server_error() => Err(AppError::Unavailable),
+        _ => Err(AppError::Rejected),
     }
 }
 
 #[async_trait]
-impl LLM for OpenAIProvider {
-    async fn chat(&self, messages: Vec<ChatMessage>) -> Result<ChatMessage, String> {
-        let url = "https://api.openai.com/v1/chat/completions";
-        let body = serde_json::json!({
-            "model": &self.model,
-            "messages": messages,
-        });
-
-        let response = self
-            .client
-            .post(url)
-            .bearer_auth(&self.api_key)
-            .json(&body)
+impl ChatProvider for OpenAIProvider {
+    async fn chat(&self, model: &str, messages: &[ChatMessage]) -> Result<String> {
+        let api_key = crypto_manager::read().await?;
+        let response = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(120))
+            .build()
+            .map_err(|_| AppError::Unavailable)?
+            .post("https://api.openai.com/v1/chat/completions")
+            .bearer_auth(api_key)
+            .json(&serde_json::json!({"model":model, "messages":messages}))
             .send()
             .await
-            .map_err(|e| format!("Failed to send request: {e}"))?;
-
-        if !response.status().is_success() {
-            let status = response.status();
-            let error_body = response
-                .text()
-                .await
-                .unwrap_or_else(|_| "Failed to read error body".to_string());
-            return Err(format!("API request failed with status: {status}. Body: {error_body}"));
-        }
-
-        let response_json: serde_json::Value = response
+            .map_err(|_| AppError::Unavailable)?;
+        check_status(response.status())?;
+        let completion: Completion = response
             .json()
             .await
-            .map_err(|e| format!("Failed to parse response: {e}"))?;
-
-        let content = response_json["choices"][0]["message"]["content"]
-            .as_str()
-            .unwrap_or("")
-            .to_string();
-        let role = response_json["choices"][0]["message"]["role"]
-            .as_str()
-            .unwrap_or("assistant")
-            .to_string();
-
-        Ok(ChatMessage {
-            role,
-            content: MessageContent::Text(content),
-        })
+            .map_err(|_| AppError::InvalidResponse)?;
+        completion
+            .choices
+            .into_iter()
+            .next()
+            .map(|c| c.message.content)
+            .filter(|text| !text.trim().is_empty())
+            .ok_or(AppError::InvalidResponse)
     }
+}
 
-    async fn stream_chat(
-        &self,
-        _messages: Vec<ChatMessage>,
-    ) -> Result<tokio::sync::mpsc::Receiver<ChatMessage>, String> {
-        Err("Streaming not yet implemented for OpenAI".to_string())
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn errors_only_depend_on_status() {
+        assert_eq!(
+            check_status(StatusCode::UNAUTHORIZED),
+            Err(AppError::Unauthorized)
+        );
+        assert_eq!(
+            check_status(StatusCode::TOO_MANY_REQUESTS),
+            Err(AppError::RateLimited)
+        );
+        for code in 500..=599 {
+            assert_eq!(
+                check_status(StatusCode::from_u16(code).unwrap()),
+                Err(AppError::Unavailable)
+            );
+        }
     }
 }

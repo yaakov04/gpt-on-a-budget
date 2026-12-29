@@ -1,52 +1,75 @@
 pub mod openai;
 
+use crate::error::{AppError, Result};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum MessageContent {
     Text(String),
     Blocks(Vec<ContentBlock>),
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct ContentBlock {
-    #[serde(rename = "type")]
-    pub content_type: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub text: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub image_url: Option<ImageUrl>,
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ContentBlock {
+    Text { text: String },
+    ImageUrl { image_url: ImageUrl },
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ImageUrl {
-    pub url: String,
+    url: String,
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+impl MessageContent {
+    pub fn validate(&self) -> Result<()> {
+        let valid = match self {
+            Self::Text(text) => !text.trim().is_empty(),
+            Self::Blocks(blocks) => {
+                !blocks.is_empty()
+                    && blocks.iter().all(|block| match block {
+                        ContentBlock::Text { text } => !text.trim().is_empty(),
+                        ContentBlock::ImageUrl { image_url } => {
+                            let url = &image_url.url;
+                            [
+                                "data:image/png;base64,",
+                                "data:image/jpeg;base64,",
+                                "data:image/webp;base64,",
+                            ]
+                            .iter()
+                            .any(|prefix| {
+                                url.strip_prefix(prefix)
+                                    .is_some_and(|data| !data.is_empty())
+                            })
+                        }
+                    })
+            }
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(AppError::InvalidInput)
+        }
+    }
+}
+
+#[derive(Serialize)]
 pub struct ChatMessage {
     pub role: String,
     pub content: MessageContent,
 }
 
 #[async_trait]
-pub trait LLM: Send + Sync {
-    async fn chat(&self, messages: Vec<ChatMessage>) -> Result<ChatMessage, String>;
-    async fn stream_chat(
-        &self,
-        messages: Vec<ChatMessage>,
-    ) -> Result<tokio::sync::mpsc::Receiver<ChatMessage>, String>;
+pub trait ChatProvider: Send + Sync {
+    async fn chat(&self, model: &str, messages: &[ChatMessage]) -> Result<String>;
 }
 
-pub fn build_provider(
-    provider_name: &str,
-    api_key: String,
-    model_name: String,
-) -> Result<Box<dyn LLM>, String> {
-    match provider_name {
-        "openai" => Ok(Box::new(openai::OpenAIProvider::new(api_key, model_name))),
-        other => Err(format!("Proveedor no soportado: {other}")),
+pub fn resolve(name: &str) -> Result<&'static dyn ChatProvider> {
+    match name {
+        "openai" => Ok(&openai::OpenAIProvider),
+        _ => Err(AppError::ModelMissing),
     }
 }
