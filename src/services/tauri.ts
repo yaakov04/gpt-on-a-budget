@@ -1,6 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Commands } from "../interfaces/TauriContracts";
 
+export function errorMessage(error: unknown, fallback: string): string {
+    return typeof error === "string" ? error : fallback;
+}
+
 // SQLite i64 values outside this range cannot round-trip through JSON in a WebView.
 export function safeId(id: number): number {
     if (!Number.isSafeInteger(id) || id < 1) {

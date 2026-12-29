@@ -1,6 +1,7 @@
 import type { IConversation } from "../interfaces/ConversationInterface";
 import type { ConversationDto } from "../interfaces/TauriContracts";
 import { call, safeId } from "./tauri";
+import { messageFromDto } from "./ChatService";
 
 function fromDto(row: ConversationDto): IConversation {
     return {
@@ -8,13 +9,7 @@ function fromDto(row: ConversationDto): IConversation {
         title: row.title,
         llmModelId: safeId(row.llm_model_id),
         createdAt: row.created_at,
-        messages: row.messages.map(message => ({
-            id: safeId(message.id),
-            conversationId: safeId(message.conversation_id),
-            role: message.role,
-            content: message.content,
-            createdAt: message.created_at,
-        })),
+        messages: row.messages.map(message => messageFromDto(message, row.id)),
     };
 }
 
